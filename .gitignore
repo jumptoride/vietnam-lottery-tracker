@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+.venv/
+venv/
+.python-version
+*.log
+*.sqlite3
+*.db
+
+# Local runtime state
+lottery_state.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.pytest_cache/
+mypy_cache/

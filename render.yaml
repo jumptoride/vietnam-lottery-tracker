@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: vietnam-lottery-tracker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/dashboard
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: LOTTERY_STATE_PATH
+        value: /tmp/lottery_state.json
