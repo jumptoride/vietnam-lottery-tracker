@@ -1932,6 +1932,25 @@ INDEX_HTML = """<!DOCTYPE html>
     function setStatus(message,isWarning=false){const node=document.getElementById("statusLine");node.textContent=message;node.className=isWarning?"status warn":"status"}
     function setError(message){const node=document.getElementById("errorLine");node.textContent=message||"";node.className=message?"status warn":"status"}
     async function requestJson(url,options={}){const response=await fetch(url,{headers:{"Content-Type":"application/json"},...options});const payload=await response.json();if(!response.ok)throw new Error(payload.error||"Request failed");return payload}
+    function wait(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
+    async function requestJsonWithRetry(url,options={},retryConfig={}){
+      const attempts = retryConfig.attempts || 4;
+      const delayMs = retryConfig.delayMs || 2500;
+      let lastError = null;
+      for(let attempt=1; attempt<=attempts; attempt++){
+        try{
+          return await requestJson(url,options);
+        }catch(error){
+          lastError = error;
+          if(attempt >= attempts){ break; }
+          if(retryConfig.onRetry){
+            retryConfig.onRetry(attempt, error);
+          }
+          await wait(delayMs);
+        }
+      }
+      throw lastError || new Error("Request failed");
+    }
     function formatSourceLabel(value){return value==="live"?"ផ្ទាល់":value==="sample"?"គំរូ":"cache"}
     function formatMatchType(value){return value==="exact"?"ត្រូវពេញ":value==="suffix"?"ត្រូវចុងលេខ":value}
     function formatScheduleStatus(value){return value}
@@ -2655,10 +2674,14 @@ INDEX_HTML = """<!DOCTYPE html>
     async function loadDashboard(){
       try{
         setStatus("កំពុងផ្ទុកផ្ទាំង...");
-        renderDashboard(await requestJson("/api/dashboard"));
+        renderDashboard(await requestJsonWithRetry("/api/dashboard",{},{
+          attempts: 5,
+          delayMs: 3000,
+          onRetry: (attempt) => setStatus(`កំពុងរង់ចាំ Render ភ្ញាក់... សាកល្បងម្ដងទៀត (${attempt + 1}/5)`, true)
+        }));
       }catch(error){
         setStatus("មិនអាចផ្ទុកផ្ទាំងបានទេ",true);
-        setError(error.message);
+        setError(`${error.message} · បើជា Render Free សូមរង់ចាំ 20-60 វិនាទី រួច refresh ម្តងទៀត`);
       }
     }
 
