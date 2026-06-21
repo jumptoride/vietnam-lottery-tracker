@@ -1212,6 +1212,75 @@ def build_stats(history: list[dict[str, Any]], watchlist: list[str]) -> dict[str
     }
 
 
+def build_next_round_pick(schedule: dict[str, Any], prediction: dict[str, Any]) -> dict[str, Any]:
+    now_dt = datetime.now()
+    candidates: list[dict[str, Any]] = []
+
+    next_region = schedule.get("next_region_draw")
+    if next_region:
+        region_dt = datetime.strptime(f"{next_region['date']} {next_region['time']}", "%Y-%m-%d %H:%M")
+        candidates.append(
+            {
+                "when": region_dt,
+                "round_label": next_region["label"],
+                "round_time": next_region["time"],
+                "round_date": next_region["date"],
+                "stations": next_region.get("stations", []),
+            }
+        )
+
+    keno = schedule.get("keno", {})
+    keno_next = keno.get("next_round")
+    if keno_next:
+        keno_dt = datetime.strptime(keno_next, "%Y-%m-%d %H:%M")
+        candidates.append(
+            {
+                "when": keno_dt,
+                "round_label": keno.get("label", "Vietlott Keno"),
+                "round_time": keno_dt.strftime("%H:%M"),
+                "round_date": keno_dt.strftime("%Y-%m-%d"),
+                "stations": [],
+            }
+        )
+
+    if not candidates:
+        return {
+            "available": False,
+            "round_label": None,
+            "round_time": None,
+            "round_date": None,
+            "stations": [],
+            "minutes_until": None,
+            "tail": None,
+            "tail_reason": "",
+            "triple": None,
+            "triple_reason": "",
+            "disclaimer": "មិនទាន់មានជុំបន្ទាប់សម្រាប់ថ្ងៃនេះទេ។",
+        }
+
+    pick_round = min(candidates, key=lambda item: item["when"])
+    minutes_until = max(0, int((pick_round["when"] - now_dt).total_seconds() // 60))
+
+    hot_tails = prediction.get("hot_tails") or []
+    hot_triples = prediction.get("hot_triples") or []
+    top_tail = hot_tails[0] if hot_tails else None
+    top_triple = hot_triples[0] if hot_triples else None
+
+    return {
+        "available": True,
+        "round_label": pick_round["round_label"],
+        "round_time": pick_round["round_time"],
+        "round_date": pick_round["round_date"],
+        "stations": pick_round["stations"],
+        "minutes_until": minutes_until,
+        "tail": top_tail["tail"] if top_tail else None,
+        "tail_reason": top_tail["reason"] if top_tail else "មិនទាន់មានទិន្នន័យគ្រប់គ្រាន់។",
+        "triple": top_triple["tail"] if top_triple else None,
+        "triple_reason": top_triple["reason"] if top_triple else "មិនទាន់មានទិន្នន័យគ្រប់គ្រាន់។",
+        "disclaimer": "លេខស្នើនេះគណនាពីស្ថិតិប្រវត្តិតែប៉ុណ្ណោះ មិនមែនជាការធានាលទ្ធផលឆ្នោតឡើយ។ លេងដោយប្រុងប្រយ័ត្ន។",
+    }
+
+
 def build_posts(
     active_draw: dict[str, Any],
     stats: dict[str, Any],
@@ -1394,6 +1463,7 @@ class LotteryTrackerApp:
         }
         stats = build_stats(history, watchlist)
         schedule = build_region_schedule(active_draw)
+        next_round_pick = build_next_round_pick(schedule, stats["prediction"])
         station_time_summary = build_station_time_summary(active_draw, schedule)
         weekly_schedule = build_weekly_schedule()
         daily_time_overview = build_daily_time_overview()
@@ -1410,6 +1480,7 @@ class LotteryTrackerApp:
             "history": build_history_cards(history),
             "stats": stats,
             "schedule": schedule,
+            "next_round_pick": next_round_pick,
             "weekly_schedule": weekly_schedule,
             "daily_time_overview": daily_time_overview,
             "station_time_summary": station_time_summary,
@@ -1634,6 +1705,13 @@ INDEX_HTML = """<!DOCTYPE html>
     .summary-stat strong{display:block;font-size:24px;color:#fff}
     .hint-tail{display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:8px 12px;border-radius:999px;background:rgba(255,107,44,.12);color:#ffc3a7;font-weight:800;margin-right:8px}
     .hint-note{font-size:13px;color:#9fb4d2;line-height:1.55}
+    .pick-panel{border:1px solid rgba(255,209,102,.35)}
+    .pick-row{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+    .pick-badge{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 22px;border-radius:18px;background:linear-gradient(180deg,rgba(255,209,102,.16),rgba(255,107,44,.08));border:1px solid rgba(255,209,102,.3);min-width:120px}
+    .pick-badge-label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .pick-badge-value{font-size:40px;font-weight:900;color:var(--accent-2)}
+    .pick-meta{flex:1;min-width:220px;display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:13px}
+    .pick-meta strong{color:var(--ink)}
     .keno{display:flex;flex-wrap:wrap;gap:8px}
     .ball{min-width:42px;padding:10px 0;border-radius:999px;text-align:center;background:linear-gradient(135deg,rgba(57,208,255,.18),rgba(57,208,255,.28));color:#f4fdff;font-weight:900}
     .accuracy-banner{display:none;padding:18px 20px;border-radius:24px;border:1px solid rgba(255,255,255,.08);margin-top:14px}
@@ -1763,6 +1841,17 @@ INDEX_HTML = """<!DOCTYPE html>
     <section class="accuracy-banner view-section section-overview section-details" id="accuracyBanner"></section>
 
     <section class="accuracy-grid view-section section-overview section-details" id="accuracyPanel"></section>
+
+    <section class="panel pick-panel view-section section-overview section-schedule" id="nextRoundPickPanel">
+      <div class="card-head">
+        <h2 class="card-title">លេខស្នើសម្រាប់ជុំក្រោយ</h2>
+        <p class="card-sub" id="nextRoundPickSub">កំពុងគណនា...</p>
+      </div>
+      <div class="card-body">
+        <div class="pick-row" id="nextRoundPickRow"></div>
+        <div class="detail-note" id="nextRoundPickDisclaimer"></div>
+      </div>
+    </section>
 
     <section class="panel explorer-panel view-section section-overview section-details">
       <div class="card-head">
@@ -2440,6 +2529,30 @@ INDEX_HTML = """<!DOCTYPE html>
       node.innerHTML = rows.join("");
     }
 
+    function renderNextRoundPick(pick){
+      const sub = document.getElementById("nextRoundPickSub");
+      const row = document.getElementById("nextRoundPickRow");
+      const note = document.getElementById("nextRoundPickDisclaimer");
+      if(!pick || !pick.available){
+        sub.textContent = "មិនទាន់មានជុំបន្ទាប់សម្រាប់ថ្ងៃនេះទេ។";
+        row.innerHTML = `<div class="empty">សូមរង់ចាំជុំបន្ទាប់ ឬ refresh ទិន្នន័យ។</div>`;
+        note.textContent = "";
+        return;
+      }
+      const stationsText = pick.stations && pick.stations.length ? pick.stations.join(" • ") : "";
+      sub.textContent = `${pick.round_label} · ម៉ោង ${pick.round_time}${pick.minutes_until!=null ? ` · នៅសល់ប្រមាណ ${pick.minutes_until} នាទី` : ""}`;
+      row.innerHTML = `
+        <div class="pick-badge"><div class="pick-badge-label">2 ខ្ទង់</div><div class="pick-badge-value">${escapeHtml(pick.tail || "--")}</div></div>
+        <div class="pick-badge"><div class="pick-badge-label">3 ខ្ទង់</div><div class="pick-badge-value">${escapeHtml(pick.triple || "---")}</div></div>
+        <div class="pick-meta">
+          <div><strong>${escapeHtml(pick.round_label)}</strong>${stationsText ? ` · ${escapeHtml(stationsText)}` : ""}</div>
+          <div>${escapeHtml(pick.tail_reason || "")}</div>
+          <div>${escapeHtml(pick.triple_reason || "")}</div>
+        </div>
+      `;
+      note.textContent = pick.disclaimer || "";
+    }
+
     function renderPredictions(prediction){
       const node=document.getElementById("predictionList");
       const sections=[`<div class="history-card"><div class="history-date">សម្គាល់សំខាន់</div><div class="history-lines"><div>${escapeHtml(prediction.disclaimer)}</div></div></div>`];
@@ -2664,7 +2777,7 @@ INDEX_HTML = """<!DOCTYPE html>
 
     function renderDashboard(data){
       uiState.dashboardData = data;
-      renderBroadcastStage(data);renderMetrics(data.summary);renderControlMeta(data.summary);renderLiveMeta(data.live_meta);renderAccuracy(data.accuracy);renderWatchlist(data.watchlist);renderHits(data.watch_hits);renderHistory(data.history);renderCambodiaFocus(data.cambodia_focus);renderSchedule(data.schedule);renderWeeklySchedule(data.weekly_schedule);renderDailyTimeOverview(data.daily_time_overview);renderPredictions(data.stats.prediction);renderStats(data.stats);renderPosts(data.posts);renderFilteredSections();renderKeno(data.active_draw);syncExplorerControls();handleDashboardAlerts(data);
+      renderBroadcastStage(data);renderMetrics(data.summary);renderControlMeta(data.summary);renderLiveMeta(data.live_meta);renderAccuracy(data.accuracy);renderNextRoundPick(data.next_round_pick);renderWatchlist(data.watchlist);renderHits(data.watch_hits);renderHistory(data.history);renderCambodiaFocus(data.cambodia_focus);renderSchedule(data.schedule);renderWeeklySchedule(data.weekly_schedule);renderDailyTimeOverview(data.daily_time_overview);renderPredictions(data.stats.prediction);renderStats(data.stats);renderPosts(data.posts);renderFilteredSections();renderKeno(data.active_draw);syncExplorerControls();handleDashboardAlerts(data);
       document.body.classList.add("dashboard-ready");
       startLiveTimers(data.live_meta.auto_refresh_seconds);
       setStatus(`បានផ្ទុកទិន្នន័យ ${formatSourceLabel(data.summary.source)} សម្រាប់ថ្ងៃ ${data.summary.draw_date}`);
